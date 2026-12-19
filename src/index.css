@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", "Playfair Display", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-devanagari: "Noto Serif Devanagari", "Kohinoor Devanagari", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Official NAZRANA Palette */
+  --color-nazrana-ivory: #F8F3EC;
+  --color-nazrana-champagne: #E9DCCB;
+  --color-nazrana-rose: #D9B7B0;
+  --color-nazrana-taupe: #B5A394;
+  --color-nazrana-muted: #755B49;
+  --color-nazrana-espresso: #403027;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    background-color: #F8F3EC;
+    color: #403027;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.font-devanagari {
+  font-family: var(--font-devanagari);
+}
+
+.font-card-script {
+  font-family: "Great Vibes", cursive;
+}
+
+.font-card-handwritten {
+  font-family: "Caveat", cursive;
+}
+
+.font-card-serif {
+  font-family: "Cormorant Garamond", "Playfair Display", Georgia, serif;
+}
+
+.font-card-sans {
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+.font-card-calligraphy {
+  font-family: "Alex Brush", cursive;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes wishlist-pop {
+  0% {
+    transform: scale(1);
+  }
+  28% {
+    transform: scale(1.34);
+  }
+  58% {
+    transform: scale(0.9);
+  }
+  80% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes wishlist-ring {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+.animate-wishlist-pop {
+  animation: wishlist-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-wishlist-ring {
+  animation: wishlist-ring 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
