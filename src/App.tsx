@@ -19,8 +19,14 @@ import { NazranaLogo } from './components/NazranaLogo';
 import { StorefrontHome } from './components/StorefrontHome';
 import { StyleCollectionPage } from './components/StyleCollectionPage';
 import { AudienceCollectionPage } from './components/AudienceCollectionPage';
+import { CollectionsLandingPage } from './components/CollectionsLandingPage';
+import { CuratedCollectionDetailPage } from './components/CuratedCollectionDetailPage';
+import { BrandDetailPage } from './components/BrandDetailPage';
+import { OutfitAffairPage } from './components/OutfitAffairPage';
+import { OutfitAffairProductPage } from './components/OutfitAffairProductPage';
 import {
   BuilderRecipient,
+  BuilderSourceFilter,
   BuilderStyleFilter,
   HamperBuilder,
 } from './components/HamperBuilder';
@@ -40,11 +46,25 @@ import {
   CorporateSectionTab,
 } from './components/CorporateGiftingPage';
 import { ALL_HAMPERS } from './data/catalog';
+import { CURATED_COLLECTION_PRODUCTS } from './data/curatedCollections';
+import {
+  ALL_SKINCARE_HAMPERS,
+  ApprovedSkincareBrand,
+  BrandSlug,
+  SkincareProductItem,
+  SkincareVariantOption,
+  skincareItemToBuilderItem,
+} from './data/indianSkincareCatalog';
+import {
+  getOutfitHamperById,
+  OUTFIT_AFFAIR_PRODUCTS,
+} from './data/outfitAffairCatalog';
 import {
   ALL_AUDIENCE_HAMPERS,
   audienceProductToBuilderItem,
   getBuilderItemsForHamper,
 } from './data/boysGirlsCatalog';
+import { BudgetFilter } from './lib/currency';
 import {
   ADMIN_EMAIL,
   auth,
@@ -57,8 +77,10 @@ import {
   BuilderItem,
   CartItem,
   CatalogOverride,
+  CuratedCollectionSlug,
   HamperProduct,
   OrderRecord,
+  OutfitHamperProduct,
   SavedAddress,
   StyleCollectionId,
   TraditionalSubcollection,
@@ -83,11 +105,16 @@ export default function App() {
   const [traditionalSubToken, setTraditionalSubToken] = useState(0);
   const [scrollToEthnicAccessories, setScrollToEthnicAccessories] = useState(false);
   const [activeAudienceCollection, setActiveAudienceCollection] = useState<'boys' | 'girls' | null>(null);
+  const [activeCuratedCollection, setActiveCuratedCollection] = useState<CuratedCollectionSlug | null>(null);
+  const [activeBrandSlug, setActiveBrandSlug] = useState<BrandSlug | null>(null);
+  const [activeOutfitProduct, setActiveOutfitProduct] = useState<OutfitHamperProduct | null>(null);
   const [activeCorporateTab, setActiveCorporateTab] = useState<CorporateSectionTab>('hampers');
   const [builderPresetStyle, setBuilderPresetStyle] = useState<BuilderStyleFilter>('All');
   const [builderPresetRecipient, setBuilderPresetRecipient] = useState<BuilderRecipient>('anyone');
   const [builderInitialStep, setBuilderInitialStep] = useState<1 | 2 | 3>(1);
   const [builderInitialPersonalTab, setBuilderInitialPersonalTab] = useState<'card' | 'memories'>('card');
+  const [builderInitialSourceFilter, setBuilderInitialSourceFilter] = useState<BuilderSourceFilter | undefined>(undefined);
+  const [builderInitialSkincareBrand, setBuilderInitialSkincareBrand] = useState<ApprovedSkincareBrand | undefined>(undefined);
   const [builderNavToken, setBuilderNavToken] = useState(0);
   const [builderPreloadedItems, setBuilderPreloadedItems] = useState<BuilderItem[] | undefined>(undefined);
   const [accountInitialTab, setAccountInitialTab] = useState<'orders' | 'profile' | 'addresses' | 'wishlist' | undefined>(undefined);
@@ -95,6 +122,7 @@ export default function App() {
   const [storefrontFilter, setStorefrontFilter] = useState<{
     recipient?: 'her' | 'him' | 'anyone' | 'all';
     occasion?: string;
+    budget?: BudgetFilter;
     resetAll?: boolean;
     scrollTarget?: 'catalog' | 'about' | 'top';
     token: number;
@@ -196,6 +224,21 @@ export default function App() {
   }, [recentlyViewedIds]);
 
   const handleOpenProduct = (product: HamperProduct) => {
+    const outfitMatch = getOutfitHamperById(product.id);
+    if (outfitMatch) {
+      setSelectedProduct(null);
+      setActiveStyleCollection(null);
+      setActiveAudienceCollection(null);
+      setActiveCuratedCollection('the-outfit-affair');
+      setActiveOutfitProduct(outfitMatch);
+      setActiveView('collections');
+      setActiveDrawerItemId('collections:the-outfit-affair');
+      setRecentlyViewedIds((prev) =>
+        [outfitMatch.id, ...prev.filter((id) => id !== outfitMatch.id)].slice(0, 12)
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     setSelectedProduct(product);
     setRecentlyViewedIds((prev) =>
       [product.id, ...prev.filter((id) => id !== product.id)].slice(0, 12)
@@ -361,6 +404,47 @@ export default function App() {
     });
   }, [overrides]);
 
+  const curatedCollectionProducts = useMemo<HamperProduct[]>(() => {
+    return CURATED_COLLECTION_PRODUCTS.map((p) => {
+      const ov = overrides[p.id];
+      if (!ov) return p;
+      const nextPrice = ov.priceOverride > 0 ? ov.priceOverride : p.price;
+      return {
+        ...p,
+        inStock: ov.inStock,
+        price: nextPrice,
+        priceINR: nextPrice,
+        tag: ov.featured ? 'Featured' : p.tag,
+      };
+    });
+  }, [overrides]);
+
+  const outfitAffairProducts = useMemo<OutfitHamperProduct[]>(() => {
+    return OUTFIT_AFFAIR_PRODUCTS.map((p) => {
+      const ov = overrides[p.id];
+      if (!ov) return p;
+      const nextPrice = ov.priceOverride > 0 ? ov.priceOverride : p.price;
+      return {
+        ...p,
+        inStock: ov.inStock,
+        price: nextPrice,
+        priceINR: nextPrice,
+        tag: ov.featured ? 'Featured' : p.tag,
+      };
+    });
+  }, [overrides]);
+
+  // Unified lookup list so wishlist, recently viewed, and modal work across every collection
+  const allResolvableProducts = useMemo<HamperProduct[]>(
+    () => [
+      ...products,
+      ...curatedCollectionProducts,
+      ...outfitAffairProducts,
+      ...ALL_SKINCARE_HAMPERS,
+    ],
+    [products, curatedCollectionProducts, outfitAffairProducts]
+  );
+
   // Automatically merge any guest wishlist items into signed-in account once per login
   useEffect(() => {
     if (!user || !user.emailVerified || !profile) return;
@@ -407,8 +491,8 @@ export default function App() {
   }, [user, profile, optimisticWishlist, guestWishlist]);
 
   const resolvedWishlistCount = useMemo(
-    () => resolveWishlistItems(activeWishlist, products).length,
-    [activeWishlist, products]
+    () => resolveWishlistItems(activeWishlist, allResolvableProducts).length,
+    [activeWishlist, allResolvableProducts]
   );
 
   const cartCount = useMemo(
@@ -417,11 +501,11 @@ export default function App() {
   );
 
   const recentlyViewedProducts = useMemo<HamperProduct[]>(() => {
-    const map = new Map(products.map((p) => [p.id, p]));
+    const map = new Map(allResolvableProducts.map((p) => [p.id, p]));
     return recentlyViewedIds
       .map((id) => map.get(id))
       .filter((p): p is HamperProduct => Boolean(p));
-  }, [recentlyViewedIds, products]);
+  }, [recentlyViewedIds, allResolvableProducts]);
 
   const handleAddReadyHamper = (product: HamperProduct, quantity = 1, giftNote = '') => {
     setCart((prev) => {
@@ -604,13 +688,108 @@ export default function App() {
     setCartOpen(true);
   };
 
+  const handleAddOutfitConfiguredToCart = (
+    cartItem: CartItem,
+    openCheckoutImmediately: boolean
+  ) => {
+    setCart((prev) => [...prev, cartItem]);
+    if (openCheckoutImmediately) {
+      setCartOpen(true);
+    } else {
+      showToast(`Added "${cartItem.name}" to your bag`);
+    }
+  };
+
+  const handleAddBrandProductToCart = (
+    product: SkincareProductItem,
+    variant: SkincareVariantOption
+  ) => {
+    const cartId = `${product.id}::${variant.id}`;
+    setCart((prev) => {
+      const existing = prev.find((item) => item.id === cartId);
+      if (existing) {
+        return prev.map((item) =>
+          item.id === cartId ? { ...item, quantity: item.quantity + 1 } : item
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: cartId,
+          type: 'ready',
+          productId: product.id,
+          name: `${product.brand} ${product.name}`,
+          subtitle: `${variant.label} · ${product.type}`,
+          image: variant.image ?? product.image ?? '',
+          unitPrice: variant.samplePriceINR,
+          priceINR: variant.samplePriceINR,
+          quantity: 1,
+        },
+      ];
+    });
+    showToast(`Added ${product.brand} ${product.name} (${variant.size}) to bag`);
+  };
+
+  const handleOpenBrandPage = (slug: BrandSlug) => {
+    setActiveStyleCollection(null);
+    setActiveAudienceCollection(null);
+    setActiveOutfitProduct(null);
+    setScrollToEthnicAccessories(false);
+    setActiveCuratedCollection('self-care-sundays');
+    setActiveBrandSlug(slug);
+    setActiveView('collections');
+    setActiveDrawerItemId('collections:shop-by-brand');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenBrandBuilder = (
+    brand?: ApprovedSkincareBrand,
+    preloadItem?: SkincareProductItem,
+    variant?: SkincareVariantOption
+  ) => {
+    setActiveBrandSlug(null);
+    setActiveStyleCollection(null);
+    setActiveAudienceCollection(null);
+    setBuilderPresetStyle('All');
+    setBuilderPresetRecipient('anyone');
+    setBuilderInitialSourceFilter('Skincare');
+    setBuilderInitialSkincareBrand(brand);
+    setBuilderInitialStep(2);
+    if (preloadItem) {
+      setBuilderPreloadedItems([skincareItemToBuilderItem(preloadItem, variant)]);
+    } else {
+      setBuilderPreloadedItems(undefined);
+    }
+    setBuilderNavToken((t) => t + 1);
+    setActiveView('builder');
+    setActiveDrawerItemId('build:hamper');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenCuratedCollection = (slug: CuratedCollectionSlug | null) => {
+    setActiveStyleCollection(null);
+    setActiveAudienceCollection(null);
+    setScrollToEthnicAccessories(false);
+    setActiveOutfitProduct(null);
+    setActiveBrandSlug(null);
+    setActiveCuratedCollection(slug);
+    setActiveView('collections');
+    setActiveDrawerItemId(slug ? `collections:${slug}` : 'collections:all');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleNavigate = (section: ActiveSection) => {
     setActiveView(section);
     setActiveStyleCollection(null);
     setActiveAudienceCollection(null);
+    setActiveCuratedCollection(null);
+    setActiveBrandSlug(null);
+    setActiveOutfitProduct(null);
     setScrollToEthnicAccessories(false);
     if (section === 'storefront') {
       setActiveDrawerItemId('home');
+    } else if (section === 'collections') {
+      setActiveDrawerItemId('collections:all');
     } else if (section === 'builder') {
       setBuilderPresetStyle('All');
       setBuilderPresetRecipient('anyone');
@@ -642,16 +821,19 @@ export default function App() {
   ) => {
     setBuilderPresetStyle(presetStyle);
     setBuilderPresetRecipient(recipient);
+    setBuilderInitialSourceFilter(undefined);
+    setBuilderInitialSkincareBrand(undefined);
     setBuilderInitialStep(step);
     setBuilderInitialPersonalTab(personalTab);
     setBuilderNavToken((t) => t + 1);
     setActiveStyleCollection(null);
     setActiveAudienceCollection(null);
+    setActiveBrandSlug(null);
     setActiveView('builder');
     if (syncDrawerId) {
       setActiveDrawerItemId(syncDrawerId);
     } else if (step === 3) {
-      setActiveDrawerItemId(personalTab === 'memories' ? 'build:memories' : 'build:personalise');
+      setActiveDrawerItemId(personalTab === 'memories' ? 'more:memories' : 'more:personalise');
     } else {
       setActiveDrawerItemId('build:hamper');
     }
@@ -666,6 +848,8 @@ export default function App() {
   ) => {
     setActiveView('storefront');
     setActiveAudienceCollection(null);
+    setActiveCuratedCollection(null);
+    setActiveBrandSlug(null);
     setActiveStyleCollection(collectionId);
     setActiveTraditionalSub(subcollection);
     setScrollToEthnicAccessories(focusAccessories);
@@ -692,15 +876,15 @@ export default function App() {
       );
     } else {
       const styleMap: Partial<Record<StyleCollectionId, DrawerNavActionId>> = {
-        'modern-aesthetic': 'collections:modern-aesthetic',
-        luxury: 'collections:luxury',
-        'cute-coquette': 'collections:cute-coquette',
-        minimalist: 'collections:minimalist',
-        'hobby-interest': 'collections:hobby-interest',
-        personalised: 'collections:personalised',
-        'festive-celebration': 'collections:all',
+        'modern-aesthetic': 'more:modern-aesthetic',
+        luxury: 'more:luxury',
+        'cute-coquette': 'more:cute-coquette',
+        minimalist: 'more:minimalist',
+        'hobby-interest': 'more:hobby-interest',
+        personalised: 'more:personalised',
+        'festive-celebration': 'more:all-catalog',
       };
-      setActiveDrawerItemId(styleMap[collectionId] || 'collections:all');
+      setActiveDrawerItemId(styleMap[collectionId] || 'more:all-catalog');
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -708,15 +892,19 @@ export default function App() {
   const handleOpenAudienceCollection = (audience: 'boys' | 'girls') => {
     setActiveView('storefront');
     setActiveStyleCollection(null);
+    setActiveCuratedCollection(null);
+    setActiveBrandSlug(null);
     setScrollToEthnicAccessories(false);
     setActiveAudienceCollection(audience);
-    setActiveDrawerItemId(audience === 'girls' ? 'collections:her' : 'collections:him');
+    setActiveDrawerItemId(audience === 'girls' ? 'recipient:her' : 'recipient:him');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenCorporate = (tab: CorporateSectionTab = 'hampers') => {
     setActiveStyleCollection(null);
     setActiveAudienceCollection(null);
+    setActiveCuratedCollection(null);
+    setActiveBrandSlug(null);
     setActiveCorporateTab(tab);
     setActiveView('corporate');
     setActiveDrawerItemId(`corporate:${tab}` as DrawerNavActionId);
@@ -727,15 +915,19 @@ export default function App() {
     recipient: 'her' | 'him' | 'anyone' | 'all' | undefined,
     occasion: string | undefined,
     scrollTarget: 'catalog' | 'about' | 'top' = 'catalog',
-    resetAll = false
+    resetAll = false,
+    budget?: BudgetFilter
   ) => {
     setActiveView('storefront');
     setActiveStyleCollection(null);
     setActiveAudienceCollection(null);
+    setActiveCuratedCollection(null);
+    setActiveBrandSlug(null);
     setScrollToEthnicAccessories(false);
     setStorefrontFilter({
       recipient,
       occasion,
+      budget,
       resetAll,
       scrollTarget,
       token: Date.now(),
@@ -746,43 +938,150 @@ export default function App() {
     setActiveDrawerItemId(id);
 
     switch (id) {
+      // 1. Home
       case 'home':
         handleStorefrontFilter('all', 'All', 'top', true);
         break;
 
-      // 2. Collections
+      // 2. Collections (Hub + 7 Curated Collections)
       case 'collections:all':
-        handleStorefrontFilter('all', 'All', 'catalog', true);
+        handleOpenCuratedCollection(null);
         break;
-      case 'collections:her':
-        handleOpenAudienceCollection('girls');
+      case 'collections:the-outfit-affair':
+        handleOpenCuratedCollection('the-outfit-affair');
         break;
-      case 'collections:him':
-        handleOpenAudienceCollection('boys');
+      case 'collections:self-care-sundays':
+        handleOpenCuratedCollection('self-care-sundays');
         break;
-      case 'collections:anyone':
-        handleStorefrontFilter('anyone', 'All', 'catalog', true);
+      case 'collections:shop-by-brand':
+        handleOpenCuratedCollection('self-care-sundays');
+        setTimeout(() => {
+          document.getElementById('shop-by-brand')?.scrollIntoView({ behavior: 'smooth' });
+        }, 120);
         break;
-      case 'collections:modern-aesthetic':
-        handleOpenStyleCollection('modern-aesthetic');
+      case 'collections:bestie-forever':
+        handleOpenCuratedCollection('bestie-forever');
         break;
-      case 'collections:luxury':
-        handleOpenStyleCollection('luxury');
+      case 'collections:corporate-elegance':
+        handleOpenCuratedCollection('corporate-elegance');
         break;
-      case 'collections:cute-coquette':
-        handleOpenStyleCollection('cute-coquette');
+      case 'collections:desi-traditions':
+        handleOpenCuratedCollection('desi-traditions');
         break;
-      case 'collections:minimalist':
-        handleOpenStyleCollection('minimalist');
+      case 'collections:love-notes':
+        handleOpenCuratedCollection('love-notes');
         break;
-      case 'collections:hobby-interest':
-        handleOpenStyleCollection('hobby-interest');
-        break;
-      case 'collections:personalised':
-        handleOpenStyleCollection('personalised');
+      case 'collections:little-luxuries':
+        handleOpenCuratedCollection('little-luxuries');
         break;
 
-      // 3. Traditional Gifting
+      // 3. Build Your Own Hamper
+      case 'build:hamper':
+        handleOpenBuilderWithStyle('All', 'anyone', 1, 'card');
+        break;
+
+      // 4. Shop by Occasion
+      case 'occasion:birthday':
+        handleStorefrontFilter('all', 'Birthday', 'catalog', true);
+        break;
+      case 'occasion:anniversary':
+        handleStorefrontFilter('all', 'Anniversary', 'catalog', true);
+        break;
+      case 'occasion:wedding':
+        handleStorefrontFilter('all', 'Wedding', 'catalog', true);
+        break;
+      case 'occasion:engagement':
+        handleStorefrontFilter('all', 'Engagement', 'catalog', true);
+        break;
+      case 'occasion:valentines-day':
+        handleStorefrontFilter('all', 'Valentine', 'catalog', true);
+        break;
+      case 'occasion:raksha-bandhan':
+        handleOpenStyleCollection('traditional-indian', 'Rakhi Hampers', false, 'occasion:raksha-bandhan');
+        break;
+      case 'occasion:bhai-dooj':
+        handleOpenStyleCollection('traditional-indian', 'Festive Hampers', false, 'occasion:bhai-dooj');
+        break;
+      case 'occasion:diwali':
+        handleOpenStyleCollection('traditional-indian', 'Diwali Hampers', false, 'occasion:diwali');
+        break;
+      case 'occasion:holi':
+        handleOpenStyleCollection('traditional-indian', 'Festive Hampers', false, 'occasion:holi');
+        break;
+      case 'occasion:eid':
+        handleOpenStyleCollection('traditional-indian', 'Festive Hampers', false, 'occasion:eid');
+        break;
+      case 'occasion:christmas':
+        handleStorefrontFilter('all', 'Christmas', 'catalog', true);
+        break;
+      case 'occasion:housewarming':
+        handleOpenStyleCollection('traditional-indian', 'Housewarming Hampers', false, 'occasion:housewarming');
+        break;
+      case 'occasion:baby-shower':
+        handleStorefrontFilter('all', 'Baby Shower', 'catalog', true);
+        break;
+      case 'occasion:graduation':
+        handleStorefrontFilter('all', 'Graduation', 'catalog', true);
+        break;
+      case 'occasion:just-because':
+        handleStorefrontFilter('all', 'Just Because', 'catalog', true);
+        break;
+
+      // 5. Shop by Recipient
+      case 'recipient:her':
+        handleOpenAudienceCollection('girls');
+        break;
+      case 'recipient:him':
+        handleOpenAudienceCollection('boys');
+        break;
+      case 'recipient:anyone':
+        handleStorefrontFilter('anyone', 'All', 'catalog', true);
+        break;
+
+      // 6. Shop by Budget
+      case 'budget:under-499':
+        handleStorefrontFilter('all', 'All', 'catalog', true, 'under-499');
+        break;
+      case 'budget:500-999':
+        handleStorefrontFilter('all', 'All', 'catalog', true, '500-999');
+        break;
+      case 'budget:1000-1499':
+        handleStorefrontFilter('all', 'All', 'catalog', true, '1000-1499');
+        break;
+      case 'budget:1500-2499':
+        handleStorefrontFilter('all', 'All', 'catalog', true, '1500-2499');
+        break;
+      case 'budget:2500-4999':
+        handleStorefrontFilter('all', 'All', 'catalog', true, '2500-4999');
+        break;
+      case 'budget:5000-plus':
+        handleStorefrontFilter('all', 'All', 'catalog', true, '5000-plus');
+        break;
+
+      // 7–9. Wishlist, My Account, My Orders
+      case 'shopping:wishlist':
+        handleNavigate('wishlist');
+        break;
+      case 'account:profile':
+        setAccountInitialTab('profile');
+        setAccountTabToken((t) => t + 1);
+        setActiveStyleCollection(null);
+        setActiveAudienceCollection(null);
+        setActiveCuratedCollection(null);
+        setActiveView('account');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        break;
+      case 'shopping:orders':
+        setAccountInitialTab('orders');
+        setAccountTabToken((t) => t + 1);
+        setActiveStyleCollection(null);
+        setActiveAudienceCollection(null);
+        setActiveCuratedCollection(null);
+        setActiveView('tracking');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        break;
+
+      // Traditional Gifting (Preserved)
       case 'traditional:her':
         handleOpenStyleCollection('traditional-indian', 'Traditional Gifts for Her');
         break;
@@ -811,7 +1110,7 @@ export default function App() {
         handleOpenStyleCollection('traditional-indian', 'All', true);
         break;
 
-      // 4. Corporate Gifting
+      // Corporate Gifting (Preserved)
       case 'corporate:hampers':
         handleOpenCorporate('hampers');
         break;
@@ -834,87 +1133,44 @@ export default function App() {
         handleOpenCorporate('enquiry');
         break;
 
-      // 5. Build Your Own
-      case 'build:hamper':
-        handleOpenBuilderWithStyle('All', 'anyone', 1, 'card');
+      // Style Editions & Extras (Preserved)
+      case 'more:all-catalog':
+        handleStorefrontFilter('all', 'All', 'catalog', true);
         break;
-      case 'build:personalise':
-        handleOpenBuilderWithStyle('All', 'anyone', 3, 'card', 'build:personalise');
+      case 'more:modern-aesthetic':
+        handleOpenStyleCollection('modern-aesthetic');
         break;
-      case 'build:cards':
-        handleOpenBuilderWithStyle('All', 'anyone', 3, 'card', 'build:cards');
+      case 'more:luxury':
+        handleOpenStyleCollection('luxury');
         break;
-      case 'build:memories':
-        handleOpenBuilderWithStyle('All', 'anyone', 3, 'memories', 'build:memories');
+      case 'more:cute-coquette':
+        handleOpenStyleCollection('cute-coquette');
         break;
-
-      // 6. Shop by Occasion
-      case 'occasion:birthday':
-        handleStorefrontFilter('all', 'Birthday', 'catalog', true);
+      case 'more:minimalist':
+        handleOpenStyleCollection('minimalist');
         break;
-      case 'occasion:anniversary':
-        handleStorefrontFilter('all', 'Anniversary', 'catalog', true);
+      case 'more:hobby-interest':
+        handleOpenStyleCollection('hobby-interest');
         break;
-      case 'occasion:wedding':
-        handleStorefrontFilter('all', 'Wedding', 'catalog', true);
+      case 'more:personalised':
+        handleOpenStyleCollection('personalised');
         break;
-      case 'occasion:engagement':
-        handleStorefrontFilter('all', 'Engagement', 'catalog', true);
+      case 'more:personalise':
+        handleOpenBuilderWithStyle('All', 'anyone', 3, 'card', 'more:personalise');
         break;
-      case 'occasion:valentines-day':
-        handleStorefrontFilter('all', 'Valentine', 'catalog', true);
+      case 'more:cards':
+        handleOpenBuilderWithStyle('All', 'anyone', 3, 'card', 'more:cards');
         break;
-      case 'occasion:raksha-bandhan':
-        handleOpenStyleCollection('traditional-indian', 'Rakhi Hampers', false, 'occasion:raksha-bandhan');
+      case 'more:memories':
+        handleOpenBuilderWithStyle('All', 'anyone', 3, 'memories', 'more:memories');
         break;
-      case 'occasion:diwali':
-        handleOpenStyleCollection('traditional-indian', 'Diwali Hampers', false, 'occasion:diwali');
-        break;
-      case 'occasion:christmas':
-        handleStorefrontFilter('all', 'Christmas', 'catalog', true);
-        break;
-      case 'occasion:housewarming':
-        handleOpenStyleCollection('traditional-indian', 'Housewarming Hampers', false, 'occasion:housewarming');
-        break;
-      case 'occasion:baby-shower':
-        handleStorefrontFilter('all', 'Baby Shower', 'catalog', true);
-        break;
-      case 'occasion:graduation':
-        handleStorefrontFilter('all', 'Graduation', 'catalog', true);
-        break;
-      case 'occasion:just-because':
-        handleStorefrontFilter('all', 'Just Because', 'catalog', true);
-        break;
-
-      // 7. My Shopping
-      case 'shopping:wishlist':
-        handleNavigate('wishlist');
-        break;
-      case 'shopping:cart':
+      case 'more:cart':
         setCartOpen(true);
         break;
-      case 'shopping:recently-viewed':
+      case 'more:recently-viewed':
         setInfoModal('recently-viewed');
         break;
-      case 'shopping:orders':
-        setAccountInitialTab('orders');
-        setAccountTabToken((t) => t + 1);
-        setActiveStyleCollection(null);
-        setActiveAudienceCollection(null);
-        setActiveView('tracking');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        break;
-
-      // 8. My Account
-      case 'account:profile':
-        setAccountInitialTab('profile');
-        setAccountTabToken((t) => t + 1);
-        setActiveStyleCollection(null);
-        setActiveAudienceCollection(null);
-        setActiveView('account');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        break;
-      case 'account:addresses':
+      case 'more:addresses':
         if (!user) {
           setAuthModalOpen(true);
         } else {
@@ -922,11 +1178,12 @@ export default function App() {
           setAccountTabToken((t) => t + 1);
           setActiveStyleCollection(null);
           setActiveAudienceCollection(null);
+          setActiveCuratedCollection(null);
           setActiveView('account');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
         break;
-      case 'account:auth':
+      case 'more:auth':
         if (!user) {
           setAuthModalOpen(true);
         } else {
@@ -934,12 +1191,13 @@ export default function App() {
           setAccountTabToken((t) => t + 1);
           setActiveStyleCollection(null);
           setActiveAudienceCollection(null);
+          setActiveCuratedCollection(null);
           setActiveView('account');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
         break;
 
-      // 9. About NAZRANA
+      // About NAZRANA (Preserved)
       case 'about:story':
         handleStorefrontFilter(undefined, undefined, 'about', false);
         break;
@@ -1079,6 +1337,108 @@ export default function App() {
           />
         )}
 
+        {activeView === 'collections' && !activeCuratedCollection && (
+          <CollectionsLandingPage
+            onSelectCollection={(slug) => handleOpenCuratedCollection(slug)}
+            onBackHome={() => handleNavigate('storefront')}
+            onGoToBuilder={() => handleOpenBuilderWithStyle('All', 'anyone', 1, 'card')}
+          />
+        )}
+
+        {activeView === 'collections' &&
+          activeCuratedCollection === 'the-outfit-affair' &&
+          !activeOutfitProduct && (
+            <OutfitAffairPage
+              products={outfitAffairProducts}
+              wishlist={activeWishlist}
+              onBackToCollections={() => handleOpenCuratedCollection(null)}
+              onSelectCollection={(slug) => handleOpenCuratedCollection(slug)}
+              onToggleWishlist={handleToggleWishlist}
+              onOpenProduct={(product) => {
+                setActiveOutfitProduct(product);
+                setRecentlyViewedIds((prev) =>
+                  [product.id, ...prev.filter((id) => id !== product.id)].slice(0, 12)
+                );
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onQuickAddToCart={(product) => handleAddReadyHamper(product)}
+            />
+          )}
+
+        {activeView === 'collections' &&
+          activeCuratedCollection === 'the-outfit-affair' &&
+          activeOutfitProduct && (
+            <OutfitAffairProductPage
+              product={
+                outfitAffairProducts.find((p) => p.id === activeOutfitProduct.id) ??
+                activeOutfitProduct
+              }
+              wishlist={activeWishlist}
+              onBack={() => {
+                setActiveOutfitProduct(null);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onSelectProduct={(product) => {
+                setActiveOutfitProduct(product);
+                setRecentlyViewedIds((prev) =>
+                  [product.id, ...prev.filter((id) => id !== product.id)].slice(0, 12)
+                );
+              }}
+              onToggleWishlist={handleToggleWishlist}
+              onAddConfiguredToCart={handleAddOutfitConfiguredToCart}
+            />
+          )}
+
+        {activeView === 'collections' && activeBrandSlug && (
+          <BrandDetailPage
+            slug={activeBrandSlug}
+            wishlist={activeWishlist}
+            onBack={() => {
+              setActiveBrandSlug(null);
+              setActiveCuratedCollection('self-care-sundays');
+              setActiveDrawerItemId('collections:self-care-sundays');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onSelectBrand={(slug) => {
+              setActiveBrandSlug(slug);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onToggleWishlist={handleToggleWishlist}
+            onAddBrandProductToCart={handleAddBrandProductToCart}
+            onAddHamperToCart={(hamper) => handleAddReadyHamper(hamper)}
+            onAddCustomSkincareCartItem={(item) => {
+              setCart((prev) => [...prev, item]);
+              showToast(`Added "${item.name}" to your bag`);
+            }}
+            onOpenBrandBuilder={handleOpenBrandBuilder}
+          />
+        )}
+
+        {activeView === 'collections' &&
+          !activeBrandSlug &&
+          activeCuratedCollection &&
+          activeCuratedCollection !== 'the-outfit-affair' && (
+            <CuratedCollectionDetailPage
+              slug={activeCuratedCollection}
+              products={allResolvableProducts}
+              wishlist={activeWishlist}
+              onBackToCollections={() => handleOpenCuratedCollection(null)}
+              onSelectCollection={(slug) => handleOpenCuratedCollection(slug)}
+              onToggleWishlist={handleToggleWishlist}
+              onAddToCart={(product) => handleAddReadyHamper(product)}
+              onAddCustomSkincareCartItem={(item) => {
+                setCart((prev) => [...prev, item]);
+                showToast(`Added "${item.name}" to your bag`);
+              }}
+              onAddBrandProductToCart={handleAddBrandProductToCart}
+              onOpenBrandPage={handleOpenBrandPage}
+              onOpenBrandBuilder={handleOpenBrandBuilder}
+              onSelectProduct={handleOpenProduct}
+              onGoToBuilder={(style) => handleOpenBuilderWithStyle(style || 'All', 'anyone', 1, 'card')}
+              onGoToCorporate={() => handleOpenCorporate('enquiry')}
+            />
+          )}
+
         {activeView === 'corporate' && (
           <CorporateGiftingPage
             initialTab={activeCorporateTab}
@@ -1101,6 +1461,8 @@ export default function App() {
             initialRecipient={builderPresetRecipient}
             initialStep={builderInitialStep}
             initialPersonalTab={builderInitialPersonalTab}
+            initialSourceFilter={builderInitialSourceFilter}
+            initialSkincareBrand={builderInitialSkincareBrand}
             navToken={builderNavToken}
             preloadedItems={builderPreloadedItems}
             onPreloadConsumed={() => setBuilderPreloadedItems(undefined)}
@@ -1110,7 +1472,7 @@ export default function App() {
         {activeView === 'wishlist' && (
           <WishlistPage
             wishlistIds={activeWishlist}
-            products={products}
+            products={allResolvableProducts}
             user={user}
             onToggleWishlist={handleToggleWishlist}
             onClearWishlist={handleClearWishlist}
@@ -1119,7 +1481,7 @@ export default function App() {
             onAddBuilderItemToCart={handleAddBuilderItemToCart}
             onMoveAllToCart={handleMoveAllWishlistToCart}
             onSelectProduct={handleOpenProduct}
-            onExploreCollections={() => handleNavigate('storefront')}
+            onExploreCollections={() => handleOpenCuratedCollection(null)}
             onOpenAuth={() => setAuthModalOpen(true)}
           />
         )}
@@ -1131,7 +1493,7 @@ export default function App() {
             profile={profile}
             addresses={addresses}
             orders={userOrders}
-            products={products}
+            products={allResolvableProducts}
             wishlist={activeWishlist}
             onOpenAuth={() => setAuthModalOpen(true)}
             onAddToCart={(product) => handleAddReadyHamper(product)}
@@ -1167,7 +1529,7 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5">
             <button
               type="button"
-              onClick={() => handleNavigate('storefront')}
+              onClick={() => handleOpenCuratedCollection(null)}
               className="hover:text-[#403027] transition-colors"
             >
               Collections

@@ -12,8 +12,7 @@ export const MONOGRAM_FEE_INR = 199;
 
 export type BudgetFilter =
   | 'all'
-  | 'under-299'
-  | '300-499'
+  | 'under-499'
   | '500-999'
   | '1000-1499'
   | '1500-2499'
@@ -22,21 +21,18 @@ export type BudgetFilter =
 
 export const INR_BUDGET_OPTIONS: { id: BudgetFilter; label: string }[] = [
   { id: 'all', label: 'All Budgets' },
-  { id: 'under-299', label: 'Under ₹299' },
-  { id: '300-499', label: '₹300–₹499' },
-  { id: '500-999', label: '₹500–₹999' },
-  { id: '1000-1499', label: '₹1,000–₹1,499' },
-  { id: '1500-2499', label: '₹1,500–₹2,499' },
-  { id: '2500-4999', label: '₹2,500–₹4,999' },
+  { id: 'under-499', label: 'Under ₹499' },
+  { id: '500-999', label: '₹500 – ₹999' },
+  { id: '1000-1499', label: '₹1,000 – ₹1,499' },
+  { id: '1500-2499', label: '₹1,500 – ₹2,499' },
+  { id: '2500-4999', label: '₹2,500 – ₹4,999' },
   { id: '5000-plus', label: '₹5,000 and above' },
 ];
 
 export function matchesBudgetFilter(price: number, filter: BudgetFilter): boolean {
   switch (filter) {
-    case 'under-299':
-      return price <= 299;
-    case '300-499':
-      return price >= 300 && price <= 499;
+    case 'under-499':
+      return price <= 499;
     case '500-999':
       return price >= 500 && price <= 999;
     case '1000-1499':

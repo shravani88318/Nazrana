@@ -1,5 +1,9 @@
 import { ALL_INDIVIDUAL_PRODUCTS } from '../data/boysGirlsCatalog';
 import { ALL_BUILDER_ITEMS } from '../data/catalog';
+import {
+  INDIAN_SKINCARE_ITEMS,
+  skincareItemToBuilderItem,
+} from '../data/indianSkincareCatalog';
 import { AudienceProductItem, BuilderItem, HamperProduct } from '../types/hamper';
 
 export interface ResolvedWishlistItem {
@@ -50,6 +54,8 @@ export function resolveWishlistItems(
 
   const builderMap = new Map<string, BuilderItem>();
   ALL_BUILDER_ITEMS.forEach((b) => builderMap.set(b.id, b));
+
+  const skincareMap = new Map(INDIAN_SKINCARE_ITEMS.map((s) => [s.id, s]));
 
   const resolved: ResolvedWishlistItem[] = [];
 
@@ -113,6 +119,27 @@ export function resolveWishlistItems(
         inStock: true,
         isTraditional: builder.styleOrigin === 'Traditional',
         sourceBuilderItem: builder,
+      });
+      continue;
+    }
+
+    const [baseSkId, variantId] = id.split('::');
+    const skincare = skincareMap.get(baseSkId);
+    if (skincare) {
+      const variant = variantId
+        ? skincare.variants.find((v) => v.id === variantId) ?? skincare.variants[0]
+        : skincare.variants[0];
+      resolved.push({
+        id,
+        kind: 'builder',
+        name: `${skincare.brand} ${skincare.name}`,
+        subtitle: `${variant?.label ?? skincare.size} · ${skincare.note}`,
+        category: `${skincare.brand} · ${skincare.type}`,
+        priceINR: variant?.samplePriceINR ?? skincare.samplePriceINR,
+        image: variant?.image ?? skincare.image,
+        toneHex: skincare.toneHex,
+        inStock: true,
+        sourceBuilderItem: skincareItemToBuilderItem(skincare, variant),
       });
     }
   }

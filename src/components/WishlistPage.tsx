@@ -11,6 +11,7 @@ import { User } from 'firebase/auth';
 import { formatINR } from '../lib/currency';
 import { ResolvedWishlistItem, resolveWishlistItems } from '../lib/wishlist';
 import { AudienceProductItem, BuilderItem, HamperProduct } from '../types/hamper';
+import { HamperVisual } from './HamperVisual';
 import { SafeImage } from './SafeImage';
 import { WishlistHeartButton } from './WishlistHeartButton';
 
@@ -260,6 +261,19 @@ export const WishlistPage: React.FC<WishlistPageProps> = ({
                       className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                     />
                   )
+                ) : item.sourceHamper ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectProduct(item.sourceHamper!)}
+                    className="w-full h-full block"
+                    aria-label={`View details for ${item.name}`}
+                  >
+                    <HamperVisual
+                      product={item.sourceHamper}
+                      alt={item.name}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#F8F3EC] to-[#E9DCCB]/70">
                     <div

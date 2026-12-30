@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Check, ShoppingBag, Sparkles, X } from 'lucide-react';
 import { formatINR } from '../lib/currency';
 import { HamperProduct } from '../types/hamper';
-import { SafeImage } from './SafeImage';
+import { HamperVisual } from './HamperVisual';
 import { WishlistHeartButton } from './WishlistHeartButton';
 
 interface ProductDetailModalProps {
@@ -37,10 +37,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
       <div className="bg-[#FAF8F5] border border-[#E6DFD5] rounded-2xl max-w-4xl w-full overflow-hidden shadow-xl my-auto">
         <div className="grid md:grid-cols-2 items-stretch">
           <div className="bg-[#F2EDE6] relative min-h-[280px]">
-            <SafeImage
-              src={product.image}
+            <HamperVisual
+              product={product}
               alt={product.name}
-              fallbackTitle={product.name}
               className="w-full h-full object-cover"
             />
             <div className="absolute top-3.5 right-3.5 z-10">

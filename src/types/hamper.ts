@@ -203,6 +203,7 @@ export interface BuilderItem {
   priceINR?: number;
   audience?: 'boys' | 'girls' | 'universal';
   sectionGroup?: string;
+  image?: string;
 }
 
 export interface CustomHamperSlotItem {
@@ -248,6 +249,7 @@ export interface CartItem {
     includedItems: { id: string; name: string; category: string; quantity: number; price: number }[];
   };
   personalization?: PersonalizationConfig;
+  outfitOptions?: OutfitCartSelection;
 }
 
 export interface UserProfile {
@@ -517,4 +519,140 @@ export interface PersonalizationConfig {
   card: GreetingCardConfig;
   memories: MemoriesConfig;
 }
+
+export type CuratedCollectionSlug =
+  | 'the-outfit-affair'
+  | 'self-care-sundays'
+  | 'bestie-forever'
+  | 'corporate-elegance'
+  | 'desi-traditions'
+  | 'love-notes'
+  | 'little-luxuries';
+
+export interface CuratedCollectionMeta {
+  slug: CuratedCollectionSlug;
+  name: string;
+  tagline?: string;
+  category: string;
+  shortDescription: string;
+  emotionalDescription: string;
+  image: string;
+  bannerBgHex: string;
+  accentHex: string;
+  highlights: string[];
+  productIds: string[];
+  isTraditional?: boolean;
+  isFlagship?: boolean;
+}
+
+export type ClothingSize = 'XS' | 'S' | 'M' | 'L' | 'XL' | 'XXL';
+
+export type ClothingTypeOption =
+  | 'Sweater'
+  | 'Cardigan'
+  | 'Hoodie'
+  | 'Sweatshirt'
+  | 'Shirt'
+  | 'T-shirt'
+  | 'Top'
+  | 'Satin Robe';
+
+export type OutfitAudienceTag = 'For Her' | 'For Him' | 'For Couples' | 'Unisex';
+
+export type OutfitFilterTag =
+  | 'For Her'
+  | 'For Him'
+  | 'For Couples'
+  | 'Unisex'
+  | 'Clothing'
+  | 'Accessories'
+  | 'Cozy Gifts'
+  | 'Budget';
+
+export type OutfitSectionKey =
+  | 'featured'
+  | 'cozy-comfort'
+  | 'fashion-accessories'
+  | 'for-her'
+  | 'for-him'
+  | 'couples'
+  | 'winter-essentials'
+  | 'bestsellers'
+  | 'new-arrivals';
+
+export interface ClothingColorOption {
+  id: string;
+  name: string;
+  hex: string;
+  available: boolean;
+}
+
+export interface OutfitSizeStock {
+  size: ClothingSize;
+  available: boolean;
+}
+
+export interface OutfitAddOnOption {
+  id: string;
+  label: string;
+  category: 'Chocolates' | 'Flowers' | 'Accessories';
+  description: string;
+  priceINR: number;
+}
+
+export interface OutfitCartSelection {
+  size?: ClothingSize;
+  secondSize?: ClothingSize;
+  colorName?: string;
+  colorHex?: string;
+  clothingType?: ClothingTypeOption;
+  greetingCardName: string;
+  personalMessage: string;
+  wrappingPaperName: string;
+  wrappingFeeINR: number;
+  ribbonColorName: string;
+  ribbonHex: string;
+  addOns: { id: string; label: string; priceINR: number }[];
+}
+
+export interface OutfitReview {
+  id: string;
+  productId: string;
+  authorName: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+}
+
+export interface OutfitHamperProduct extends HamperProduct {
+  /** Editable hamper concept code (A–L) */
+  conceptCode: string;
+  /** Multiple high-resolution local images for the product detail gallery */
+  images: string[];
+  /** Optional MRP original price in INR for showing savings */
+  originalPriceINR?: number;
+  /** Short emotional hook shown under title */
+  highlightLine: string;
+  /** Which section shelves this hamper appears in */
+  sections: OutfitSectionKey[];
+  /** Audience & category filter tags */
+  filterTags: OutfitFilterTag[];
+  /** Primary audience classification */
+  audienceTag: OutfitAudienceTag;
+  /** Whether the hamper contains wearable clothing requiring size/colour selection */
+  hasClothing: boolean;
+  /** True for couple matching apparel sets (shows Partner 1 + Partner 2 size selector) */
+  isCoupleSet?: boolean;
+  /** Available clothing type options */
+  clothingTypes?: ClothingTypeOption[];
+  /** Per-size availability (unavailable sizes render as disabled) */
+  sizes?: OutfitSizeStock[];
+  /** Color swatch options */
+  colors?: ClothingColorOption[];
+  /** Itemized list with optional note for easy future editing */
+  includedDetails: { item: string; note?: string }[];
+  /** Approximate dispatch timeline note */
+  dispatchNote: string;
+}
+
 

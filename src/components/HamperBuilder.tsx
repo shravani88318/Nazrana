@@ -28,6 +28,12 @@ import {
   IMG_GIRLS_HERO,
   UNIFIED_BUILDER_ITEMS,
 } from '../data/boysGirlsCatalog';
+import {
+  APPROVED_SKINCARE_BRANDS,
+  ApprovedSkincareBrand,
+  INDIAN_SKINCARE_ITEMS,
+  skincareItemToBuilderItem,
+} from '../data/indianSkincareCatalog';
 import { formatINR, MONOGRAM_FEE_INR } from '../lib/currency';
 import {
   buildPersonalizationNoteSummary,
@@ -47,7 +53,7 @@ import { WishlistHeartButton } from './WishlistHeartButton';
 
 export type BuilderStyleFilter = 'All' | 'Modern' | 'Traditional';
 export type BuilderRecipient = 'girl' | 'boy' | 'anyone';
-type BuilderSourceFilter = 'All' | 'Boys' | 'Girls' | 'Modern' | 'Traditional';
+export type BuilderSourceFilter = 'All' | 'Boys' | 'Girls' | 'Modern' | 'Traditional' | 'Skincare';
 
 interface HamperBuilderProps {
   onAddCustomHamperToCart: (item: CartItem) => void;
@@ -57,6 +63,8 @@ interface HamperBuilderProps {
   initialRecipient?: BuilderRecipient;
   initialStep?: 1 | 2 | 3;
   initialPersonalTab?: 'card' | 'memories';
+  initialSourceFilter?: BuilderSourceFilter;
+  initialSkincareBrand?: ApprovedSkincareBrand;
   navToken?: number;
   preloadedItems?: BuilderItem[];
   onPreloadConsumed?: () => void;
@@ -70,6 +78,8 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
   initialRecipient = 'anyone',
   initialStep = 1,
   initialPersonalTab = 'card',
+  initialSourceFilter,
+  initialSkincareBrand,
   navToken = 0,
   preloadedItems,
   onPreloadConsumed,
@@ -86,12 +96,18 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
   const [selectedDecorationIds, setSelectedDecorationIds] = useState<string[]>([]);
 
   const [sourceFilter, setSourceFilter] = useState<BuilderSourceFilter>(
-    initialStyleFilter === 'Traditional'
+    initialSourceFilter
+      ? initialSourceFilter
+      : initialStyleFilter === 'Traditional'
       ? 'Traditional'
       : initialStyleFilter === 'Modern'
       ? 'Modern'
       : 'All'
   );
+  const [selectedSkincareBrands, setSelectedSkincareBrands] = useState<ApprovedSkincareBrand[]>(
+    initialSkincareBrand ? [initialSkincareBrand] : []
+  );
+  const [skincareVariantMap, setSkincareVariantMap] = useState<Record<string, string>>({});
   const [itemCategoryFilter, setItemCategoryFilter] = useState<BuilderItemCategory | 'All'>('All');
   const [itemSearch, setItemSearch] = useState('');
   const [trayItems, setTrayItems] = useState<CustomHamperSlotItem[]>([
@@ -118,7 +134,9 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
   }, [initialStep, navToken]);
 
   useEffect(() => {
-    if (initialStyleFilter === 'Traditional') {
+    if (initialSourceFilter) {
+      setSourceFilter(initialSourceFilter);
+    } else if (initialStyleFilter === 'Traditional') {
       setSourceFilter('Traditional');
       setSelectedGiftingStyle('Traditional');
     } else if (initialStyleFilter === 'Modern') {
@@ -127,7 +145,13 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
     } else {
       setSourceFilter('All');
     }
-  }, [initialStyleFilter]);
+  }, [initialStyleFilter, initialSourceFilter, navToken]);
+
+  useEffect(() => {
+    if (initialSkincareBrand) {
+      setSelectedSkincareBrands([initialSkincareBrand]);
+    }
+  }, [initialSkincareBrand, navToken]);
 
   useEffect(() => {
     if (preloadedItems && preloadedItems.length > 0) {
@@ -145,14 +169,62 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
     }
   }, [preloadedItems, onPreloadConsumed]);
 
+  const skincareBuilderItems = useMemo(() => {
+    return INDIAN_SKINCARE_ITEMS.map((sk) => {
+      const chosenId = skincareVariantMap[sk.id];
+      const variant = sk.variants.find((v) => v.id === chosenId) ?? sk.variants[0];
+      return {
+        sk,
+        variant,
+        builderItem: skincareItemToBuilderItem(sk, variant),
+      };
+    });
+  }, [skincareVariantMap]);
+
+  const allBuilderItems = useMemo<BuilderItem[]>(
+    () => [
+      ...skincareBuilderItems.map((entry) => entry.builderItem),
+      ...UNIFIED_BUILDER_ITEMS,
+    ],
+    [skincareBuilderItems]
+  );
+
+  const skincareLookupByBuilderId = useMemo(() => {
+    const map = new Map<string, (typeof skincareBuilderItems)[number]>();
+    skincareBuilderItems.forEach((entry) => map.set(entry.builderItem.id, entry));
+    return map;
+  }, [skincareBuilderItems]);
+
+  const toggleBuilderBrand = (brand: ApprovedSkincareBrand) => {
+    setSelectedSkincareBrands((prev) =>
+      prev.includes(brand) ? prev.filter((b) => b !== brand) : [...prev, brand]
+    );
+  };
+
   const filteredCatalogItems = useMemo(() => {
     const q = itemSearch.trim().toLowerCase();
-    return UNIFIED_BUILDER_ITEMS.filter((item) => {
+    return allBuilderItems.filter((item) => {
       if (itemCategoryFilter !== 'All' && item.category !== itemCategoryFilter) return false;
-      if (sourceFilter === 'Boys' && item.audience !== 'boys') return false;
-      if (sourceFilter === 'Girls' && item.audience !== 'girls') return false;
-      if (sourceFilter === 'Modern' && item.styleOrigin === 'Traditional') return false;
-      if (sourceFilter === 'Traditional' && item.styleOrigin !== 'Traditional') return false;
+      const isSkincareBrandItem = Boolean(skincareLookupByBuilderId.get(item.id));
+      if (sourceFilter === 'Skincare') {
+        if (!isSkincareBrandItem) return false;
+      } else if (sourceFilter === 'Boys' && item.audience !== 'boys') {
+        return false;
+      } else if (sourceFilter === 'Girls' && item.audience !== 'girls') {
+        return false;
+      } else if (sourceFilter === 'Modern' && item.styleOrigin === 'Traditional') {
+        return false;
+      } else if (sourceFilter === 'Traditional' && item.styleOrigin !== 'Traditional') {
+        return false;
+      }
+
+      if (selectedSkincareBrands.length > 0) {
+        const skEntry = skincareLookupByBuilderId.get(item.id);
+        if (!skEntry || !selectedSkincareBrands.includes(skEntry.sk.brand)) {
+          return false;
+        }
+      }
+
       if (
         q &&
         !item.name.toLowerCase().includes(q) &&
@@ -164,7 +236,14 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
       }
       return true;
     });
-  }, [itemCategoryFilter, sourceFilter, itemSearch]);
+  }, [
+    allBuilderItems,
+    itemCategoryFilter,
+    sourceFilter,
+    itemSearch,
+    selectedSkincareBrands,
+    skincareLookupByBuilderId,
+  ]);
 
   const totalItemCount = useMemo(
     () => trayItems.reduce((sum, entry) => sum + entry.quantity, 0),
@@ -266,7 +345,7 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
 
     if (payload.startsWith('catalog:')) {
       const id = payload.replace('catalog:', '');
-      const found = UNIFIED_BUILDER_ITEMS.find((i) => i.id === id);
+      const found = allBuilderItems.find((i) => i.id === id);
       if (found) addItemToTray(found);
     } else if (payload.startsWith('tray:') && typeof targetIndex === 'number') {
       const id = payload.replace('tray:', '');
@@ -590,7 +669,7 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
                     Mix &amp; Match Products Across Collections
                   </h2>
                   <p className="text-xs text-[#6B625B]">
-                    Browse {UNIFIED_BUILDER_ITEMS.length} gifts from Boys, Girls, Modern &amp; Traditional edits — drag into the tray or click + Add.
+                    Browse {allBuilderItems.length} gifts including all 7 approved skincare brands, chocolates, candles, mugs &amp; accessories — drag into the tray or click + Add.
                   </p>
                 </div>
               </div>
@@ -600,6 +679,7 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
                 {(
                   [
                     { id: 'All', label: 'All (Mix Freely)' },
+                    { id: 'Skincare', label: 'Skincare Brands' },
                     { id: 'Boys', label: 'Boys Collection' },
                     { id: 'Girls', label: 'Girls Collection' },
                     { id: 'Modern', label: 'Modern' },
@@ -609,7 +689,12 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => setSourceFilter(opt.id)}
+                    onClick={() => {
+                      setSourceFilter(opt.id);
+                      if (opt.id !== 'Skincare' && opt.id !== 'All') {
+                        setSelectedSkincareBrands([]);
+                      }
+                    }}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                       sourceFilter === opt.id
                         ? opt.id === 'Traditional'
@@ -622,6 +707,46 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
                   </button>
                 ))}
               </div>
+
+              {/* Multi-Select Skincare Brand Filter (visible on Skincare or All tabs) */}
+              {(sourceFilter === 'Skincare' || sourceFilter === 'All') && (
+                <div className="mb-3 p-3 rounded-xl bg-[#FAF8F5] border border-[#E9DCCB] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-medium text-[#755B49]">
+                      Filter by Skincare Brand (select one or multiple)
+                    </p>
+                    {selectedSkincareBrands.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSkincareBrands([])}
+                        className="text-[11px] font-medium text-[#755B49] hover:text-[#403027] underline underline-offset-4"
+                      >
+                        Clear Brands
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {APPROVED_SKINCARE_BRANDS.map((brand) => {
+                      const active = selectedSkincareBrands.includes(brand);
+                      return (
+                        <button
+                          key={brand}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggleBuilderBrand(brand)}
+                          className={`px-2.5 py-1 text-[11px] rounded-lg border transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-[#403027] text-[#F8F3EC] border-[#403027] font-medium'
+                              : 'bg-white text-[#403027] border-[#E9DCCB] hover:border-[#D9B7B0]'
+                          }`}
+                        >
+                          {brand}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Search & Category */}
               <div className="grid sm:grid-cols-5 gap-2.5 mb-4 pb-4 border-b border-[#F2EDE6]">
@@ -662,7 +787,9 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
                   const inTray = trayItems.find((entry) => entry.item.id === item.id);
                   const isDragging = draggingItemId === item.id;
                   const isTradItem = item.styleOrigin === 'Traditional';
+                  const skEntry = skincareLookupByBuilderId.get(item.id);
                   const inr = item.priceINR ?? item.price;
+                  const wishlistTargetId = skEntry ? skEntry.sk.id : item.id;
                   return (
                     <div
                       key={item.id}
@@ -675,18 +802,32 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
                           : 'border-[#E6DFD5] bg-[#FAF8F5]/70 hover:bg-white hover:border-[#CBBBA4]'
                       }`}
                     >
-                      <div className="flex items-start gap-2 min-w-0">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
                         <div className="mt-0.5 text-[#9C7A47] shrink-0" aria-hidden="true">
                           <GripVertical className="w-4 h-4" />
                         </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 mb-0.5">
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
-                              style={{ backgroundColor: item.toneHex }}
+                        {(skEntry?.variant.image ?? skEntry?.sk.image ?? item.image) && (
+                          <div className="w-11 h-11 rounded-lg bg-white border border-[#E6DFD5] p-1 shrink-0 flex items-center justify-center overflow-hidden">
+                            <img
+                              src={skEntry?.variant.image ?? skEntry?.sk.image ?? item.image}
+                              alt={skEntry ? `${skEntry.sk.brand} ${skEntry.sk.name}` : item.name}
+                              loading="lazy"
+                              className="w-full h-full object-contain"
                             />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            {!(skEntry?.variant.image ?? skEntry?.sk.image ?? item.image) && (
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
+                                style={{ backgroundColor: item.toneHex }}
+                              />
+                            )}
                             <p className="text-[11px] text-[#6B625B] truncate">
-                              {item.audience === 'boys'
+                              {skEntry
+                                ? `${skEntry.sk.brand} · ${skEntry.sk.type}`
+                                : item.audience === 'boys'
                                 ? 'Boys'
                                 : item.audience === 'girls'
                                 ? 'Girls'
@@ -697,11 +838,32 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
                             </p>
                           </div>
                           <p className="text-sm font-semibold text-[#1E1B18] leading-snug">
-                            {item.name}
+                            {skEntry ? skEntry.sk.name : item.name}
                           </p>
-                          <p className="text-xs text-[#6B625B] mt-0.5 line-clamp-1">
-                            {item.unitLabel} · {item.description}
-                          </p>
+                          {skEntry && skEntry.sk.variants.length > 1 ? (
+                            <select
+                              aria-label={`Choose variant for ${skEntry.sk.name}`}
+                              value={skEntry.variant.id}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) =>
+                                setSkincareVariantMap((prev) => ({
+                                  ...prev,
+                                  [skEntry.sk.id]: e.target.value,
+                                }))
+                              }
+                              className="mt-1.5 w-full px-2 py-1 text-[11px] bg-white border border-[#E6DFD5] rounded-md text-[#403027] focus:outline-none focus:border-[#755B49]"
+                            >
+                              {skEntry.sk.variants.map((v) => (
+                                <option key={v.id} value={v.id}>
+                                  {v.label} — {formatINR(v.samplePriceINR)}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <p className="text-xs text-[#6B625B] mt-0.5 line-clamp-1">
+                              {item.unitLabel} · {item.description}
+                            </p>
+                          )}
                           <p className="text-xs font-semibold text-[#755B49] mt-1.5 tabular-nums">
                             {formatINR(inr)}
                             {inTray && (
@@ -714,8 +876,8 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
                       <div className="flex flex-col items-end gap-2 shrink-0">
                         {onToggleWishlist && (
                           <WishlistHeartButton
-                            active={wishlist.includes(item.id)}
-                            onToggle={() => onToggleWishlist(item.id)}
+                            active={wishlist.includes(wishlistTargetId)}
+                            onToggle={() => onToggleWishlist(wishlistTargetId)}
                             productName={item.name}
                             size="sm"
                           />
@@ -992,10 +1154,21 @@ export const HamperBuilder: React.FC<HamperBuilderProps> = ({
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <GripVertical className="w-3.5 h-3.5 text-[#A69B90] shrink-0" />
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
-                            style={{ backgroundColor: entry.item.toneHex }}
-                          />
+                          {entry.item.image ? (
+                            <div className="w-8 h-8 rounded-md bg-white border border-[#E6DFD5] p-0.5 shrink-0 flex items-center justify-center overflow-hidden">
+                              <img
+                                src={entry.item.image}
+                                alt={entry.item.name}
+                                loading="lazy"
+                                className="w-full h-full object-contain"
+                              />
+                            </div>
+                          ) : (
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
+                              style={{ backgroundColor: entry.item.toneHex }}
+                            />
+                          )}
                           <div className="min-w-0">
                             <p className="text-xs font-semibold text-[#1E1B18] truncate">
                               {entry.item.name}

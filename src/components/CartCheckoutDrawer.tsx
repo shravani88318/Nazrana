@@ -36,6 +36,13 @@ import {
   LOYALTY_VALUE_PER_UNIT,
   STANDARD_SHIPPING_FEE,
 } from '../lib/currency';
+import {
+  estimateDeliveryByPinCode,
+  INDIAN_BANKS,
+  INDIAN_STATES,
+  isValidIndianMobile,
+  isValidIndianPinCode,
+} from '../lib/india';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   buildPersonalizationNoteSummary,
@@ -54,6 +61,7 @@ import {
   UserProfile,
 } from '../types/hamper';
 import { GiftWrappingStep } from './GiftWrappingStep';
+import { HamperVisual } from './HamperVisual';
 import { MakeItPersonalStudio } from './MakeItPersonalStudio';
 import { SafeImage } from './SafeImage';
 
@@ -141,6 +149,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   const [cardExpiry, setCardExpiry] = useState('');
   const [cardCvc, setCardCvc] = useState('');
   const [upiId, setUpiId] = useState('');
+  const [selectedBank, setSelectedBank] = useState(INDIAN_BANKS[0]);
 
   const [placingOrder, setPlacingOrder] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
@@ -238,6 +247,11 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     Math.max(10, Math.floor(totalAmount / LOYALTY_SPEND_PER_POINT))
   );
 
+  const pinEstimate = useMemo(
+    () => (postalCode.trim() ? estimateDeliveryByPinCode(postalCode) : null),
+    [postalCode]
+  );
+
   if (!open) return null;
 
   const handleApplyPromo = () => {
@@ -311,13 +325,29 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
 
     if (
       !resolvedAddress.recipientName ||
-      resolvedAddress.mobile.length < 6 ||
       resolvedAddress.street.length < 3 ||
       !resolvedAddress.city ||
-      !resolvedAddress.state ||
-      resolvedAddress.postalCode.length < 3
+      !resolvedAddress.state
     ) {
       setCheckoutError('Please complete all required delivery address and contact fields.');
+      return;
+    }
+
+    if (!isValidIndianMobile(resolvedAddress.mobile)) {
+      setCheckoutError('Please enter a valid 10-digit Indian mobile number (starting with 6–9).');
+      return;
+    }
+
+    if (!isValidIndianPinCode(resolvedAddress.postalCode)) {
+      setCheckoutError('Please enter a valid 6-digit Indian PIN code.');
+      return;
+    }
+
+    const activePinCheck = estimateDeliveryByPinCode(resolvedAddress.postalCode);
+    if (paymentMethod === 'cod' && !activePinCheck.codAvailable) {
+      setCheckoutError(
+        'Cash on Delivery is unavailable for this extended PIN code zone. Please choose UPI, Card, or Net Banking.'
+      );
       return;
     }
 
@@ -331,12 +361,12 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
       last4 = digits.slice(-4);
     } else if (paymentMethod === 'upi') {
       if (!upiId.includes('@')) {
-        setCheckoutError('Please enter a valid UPI ID (e.g. name@bank).');
+        setCheckoutError('Please enter a valid UPI ID (e.g. name@okaxis).');
         return;
       }
       last4 = 'UPI';
     } else if (paymentMethod === 'wallet') {
-      last4 = 'WALLET';
+      last4 = 'NETB';
     } else {
       last4 = 'COD';
     }
@@ -364,7 +394,25 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
           summary: (
             c.customConfig
               ? `${c.customConfig.sizeName}, ${c.customConfig.includedItems.map((i) => `${i.quantity}x ${i.name}`).join(', ')}`
-              : c.subtitle
+              : c.outfitOptions
+                ? [
+                    c.outfitOptions.clothingType,
+                    c.outfitOptions.size
+                      ? c.outfitOptions.secondSize
+                        ? `Sizes ${c.outfitOptions.size} & ${c.outfitOptions.secondSize}`
+                        : `Size ${c.outfitOptions.size}`
+                      : undefined,
+                    c.outfitOptions.colorName,
+                    `Card: ${c.outfitOptions.greetingCardName}`,
+                    `Wrap: ${c.outfitOptions.wrappingPaperName}`,
+                    `Ribbon: ${c.outfitOptions.ribbonColorName}`,
+                    c.outfitOptions.addOns.length > 0
+                      ? `Extras: ${c.outfitOptions.addOns.map((a) => a.label).join(', ')}`
+                      : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : c.subtitle
           ).slice(0, 240),
         })),
         deliveryDate,
@@ -568,12 +616,20 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       className="bg-white border border-[#E6DFD5] rounded-xl p-4 flex gap-4"
                     >
                       <div className="w-20 h-20 rounded-lg overflow-hidden bg-[#F2EDE6] shrink-0">
-                        <SafeImage
-                          src={item.image}
-                          alt={item.name}
-                          fallbackTitle={item.image ? item.name : undefined}
-                          className="w-full h-full object-cover"
-                        />
+                        {item.image ? (
+                          <SafeImage
+                            src={item.image}
+                            alt={item.name}
+                            fallbackTitle={item.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <HamperVisual
+                            product={{ id: item.productId || item.id, name: item.name, image: '' }}
+                            alt={item.name}
+                            compact
+                          />
+                        )}
                       </div>
 
                       <div className="flex-1 min-w-0">
@@ -607,6 +663,54 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                                 .map((inc) => `${inc.quantity}× ${inc.name}`)
                                 .join(', ')}
                             </p>
+                          </div>
+                        )}
+
+                        {item.outfitOptions && (
+                          <div className="mt-2 p-2.5 rounded-lg bg-[#FAF8F5] border border-[#E9DCCB] text-[11px] text-[#5C4639] space-y-1">
+                            {(item.outfitOptions.clothingType ||
+                              item.outfitOptions.size ||
+                              item.outfitOptions.colorName) && (
+                              <p className="font-medium text-[#403027] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                {item.outfitOptions.clothingType && (
+                                  <span>{item.outfitOptions.clothingType}</span>
+                                )}
+                                {item.outfitOptions.size && (
+                                  <span>
+                                    {item.outfitOptions.secondSize
+                                      ? `Sizes: ${item.outfitOptions.size} & ${item.outfitOptions.secondSize}`
+                                      : `Size: ${item.outfitOptions.size}`}
+                                  </span>
+                                )}
+                                {item.outfitOptions.colorName && (
+                                  <span className="inline-flex items-center gap-1">
+                                    {item.outfitOptions.colorHex && (
+                                      <span
+                                        className="w-2.5 h-2.5 rounded-full border border-[#403027]/25 inline-block"
+                                        style={{ backgroundColor: item.outfitOptions.colorHex }}
+                                      />
+                                    )}
+                                    <span>{item.outfitOptions.colorName}</span>
+                                  </span>
+                                )}
+                              </p>
+                            )}
+                            <p className="truncate">
+                              Card: {item.outfitOptions.greetingCardName} · Wrap:{' '}
+                              {item.outfitOptions.wrappingPaperName} · Ribbon:{' '}
+                              {item.outfitOptions.ribbonColorName}
+                            </p>
+                            {item.outfitOptions.addOns.length > 0 && (
+                              <p className="truncate">
+                                Extras:{' '}
+                                {item.outfitOptions.addOns.map((a) => a.label).join(', ')}
+                              </p>
+                            )}
+                            {item.outfitOptions.personalMessage && (
+                              <p className="italic line-clamp-1">
+                                &ldquo;{item.outfitOptions.personalMessage}&rdquo;
+                              </p>
+                            )}
                           </div>
                         )}
 
@@ -873,11 +977,12 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     />
                     <input
                       type="tel"
+                      inputMode="tel"
                       required
-                      maxLength={24}
+                      maxLength={16}
                       value={mobile}
                       onChange={(e) => setMobile(e.target.value)}
-                      placeholder="Recipient mobile"
+                      placeholder="10-digit Indian mobile (+91)"
                       className="px-3 py-2 text-sm bg-[#FAF8F5] border border-[#E6DFD5] rounded-lg text-[#1E1B18] focus:outline-none focus:border-[#9C7A47]"
                     />
                     <input
@@ -886,7 +991,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       maxLength={240}
                       value={street}
                       onChange={(e) => setStreet(e.target.value)}
-                      placeholder="Street address & apartment"
+                      placeholder="Flat, house no., street & landmark"
                       className="sm:col-span-2 px-3 py-2 text-sm bg-[#FAF8F5] border border-[#E6DFD5] rounded-lg text-[#1E1B18] focus:outline-none focus:border-[#9C7A47]"
                     />
                     <input
@@ -895,29 +1000,58 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       maxLength={80}
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      placeholder="City"
+                      placeholder="City / District"
                       className="px-3 py-2 text-sm bg-[#FAF8F5] border border-[#E6DFD5] rounded-lg text-[#1E1B18] focus:outline-none focus:border-[#9C7A47]"
                     />
                     <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
+                      <select
                         required
-                        maxLength={80}
+                        aria-label="State or Union Territory"
                         value={stateName}
                         onChange={(e) => setStateName(e.target.value)}
-                        placeholder="State"
-                        className="px-3 py-2 text-sm bg-[#FAF8F5] border border-[#E6DFD5] rounded-lg text-[#1E1B18] focus:outline-none focus:border-[#9C7A47]"
-                      />
+                        className="px-2.5 py-2 text-sm bg-[#FAF8F5] border border-[#E6DFD5] rounded-lg text-[#1E1B18] focus:outline-none focus:border-[#9C7A47]"
+                      >
+                        <option value="">Select State / UT</option>
+                        {stateName && !INDIAN_STATES.includes(stateName) && (
+                          <option value={stateName}>{stateName}</option>
+                        )}
+                        {INDIAN_STATES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
                       <input
                         type="text"
+                        inputMode="numeric"
                         required
-                        maxLength={20}
+                        maxLength={6}
                         value={postalCode}
-                        onChange={(e) => setPostalCode(e.target.value)}
-                        placeholder="Postal code"
-                        className="px-3 py-2 text-sm bg-[#FAF8F5] border border-[#E6DFD5] rounded-lg text-[#1E1B18] focus:outline-none focus:border-[#9C7A47]"
+                        onChange={(e) => setPostalCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="6-digit PIN code"
+                        className="px-3 py-2 text-sm bg-[#FAF8F5] border border-[#E6DFD5] rounded-lg text-[#1E1B18] tabular-nums focus:outline-none focus:border-[#9C7A47]"
                       />
                     </div>
+                    {pinEstimate && (
+                      <div
+                        className={`sm:col-span-2 px-3 py-2 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                          pinEstimate.valid
+                            ? 'bg-[#F8F3EC] border-[#E9DCCB] text-[#403027]'
+                            : 'bg-[#F7EFEF] border-[#D8B8B8] text-[#8E3B46]'
+                        }`}
+                      >
+                        <span>
+                          {pinEstimate.valid
+                            ? `${pinEstimate.regionLabel} · ${pinEstimate.estimateLabel}`
+                            : pinEstimate.estimateLabel}
+                        </span>
+                        {pinEstimate.valid && (
+                          <span className="font-medium text-[#755B49]">
+                            {pinEstimate.codAvailable ? 'COD available' : 'Prepaid only'}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <label className="sm:col-span-2 flex items-center gap-2 text-xs text-[#6B625B]">
                       <input
                         type="checkbox"
@@ -959,9 +1093,9 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
-                    { id: 'card' as const, label: 'Card' },
                     { id: 'upi' as const, label: 'UPI' },
-                    { id: 'wallet' as const, label: 'Wallet' },
+                    { id: 'card' as const, label: 'Debit / Credit Card' },
+                    { id: 'wallet' as const, label: 'Net Banking' },
                     { id: 'cod' as const, label: 'Cash on Delivery' },
                   ].map((m) => (
                     <button
@@ -994,7 +1128,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                             .trim()
                         )
                       }
-                      placeholder="Card number (4242 •••• •••• 4242)"
+                      placeholder="Card number (RuPay / Visa / Mastercard)"
                       className="col-span-2 px-3 py-2 text-sm font-mono bg-[#FAF8F5] border border-[#E6DFD5] rounded-lg text-[#1E1B18] focus:outline-none focus:border-[#9C7A47]"
                     />
                     <input
@@ -1010,7 +1144,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       maxLength={4}
                       value={cardCvc}
                       onChange={(e) => setCardCvc(e.target.value.replace(/\D/g, ''))}
-                      placeholder="CVC"
+                      placeholder="CVV"
                       className="px-3 py-2 text-sm font-mono bg-[#FAF8F5] border border-[#E6DFD5] rounded-lg text-[#1E1B18] focus:outline-none focus:border-[#9C7A47]"
                     />
                   </div>
@@ -1021,15 +1155,32 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     type="text"
                     value={upiId}
                     onChange={(e) => setUpiId(e.target.value)}
-                    placeholder="Enter UPI ID (e.g. yourname@okaxis)"
+                    placeholder="Enter UPI ID (e.g. yourname@okaxis, @ybl, @ibl)"
                     className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#E6DFD5] rounded-lg text-[#1E1B18] focus:outline-none focus:border-[#9C7A47]"
                   />
                 )}
 
                 {paymentMethod === 'wallet' && (
-                  <p className="text-xs text-[#6B625B] bg-[#F2EDE6] p-3 rounded-lg border border-[#E6DFD5]">
-                    Instant express authorization via Apple Pay, Google Pay, or NAZRANA Gift Credit.
-                  </p>
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="chk-bank"
+                      className="block text-xs font-medium text-[#403027]"
+                    >
+                      Select Indian Bank
+                    </label>
+                    <select
+                      id="chk-bank"
+                      value={selectedBank}
+                      onChange={(e) => setSelectedBank(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#E6DFD5] rounded-lg text-[#1E1B18] focus:outline-none focus:border-[#9C7A47]"
+                    >
+                      {INDIAN_BANKS.map((bank) => (
+                        <option key={bank} value={bank}>
+                          {bank}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 )}
 
                 {paymentMethod === 'cod' && (
@@ -1043,6 +1194,10 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     </p>
                   </div>
                 )}
+
+                <p className="text-[11px] text-[#755B49] leading-relaxed">
+                  Payment preview — no live card, UPI, or bank charges are processed yet.
+                </p>
               </div>
             </form>
           )}

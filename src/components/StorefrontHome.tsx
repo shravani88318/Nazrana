@@ -61,6 +61,7 @@ interface StorefrontHomeProps {
   externalFilter?: {
     recipient?: GiftRecipient | 'all';
     occasion?: string;
+    budget?: BudgetFilter;
     resetAll?: boolean;
     scrollTarget?: 'catalog' | 'about' | 'top';
     token: number;
@@ -154,6 +155,9 @@ export const StorefrontHome: React.FC<StorefrontHomeProps> = ({
     }
     if (externalFilter.occasion !== undefined) {
       setSelectedOccasion(externalFilter.occasion);
+    }
+    if (externalFilter.budget !== undefined) {
+      setBudgetFilter(externalFilter.budget);
     }
     if (externalFilter.scrollTarget === 'catalog') {
       setTimeout(() => {

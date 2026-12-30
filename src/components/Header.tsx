@@ -4,6 +4,7 @@ import { NazranaLogo } from './NazranaLogo';
 
 export type ActiveSection =
   | 'storefront'
+  | 'collections'
   | 'builder'
   | 'corporate'
   | 'tracking'
@@ -33,7 +34,7 @@ export const Header: React.FC<HeaderProps> = ({
   isDrawerOpen,
 }) => {
   const navItems: { id: ActiveSection; label: string; isActive: boolean }[] = [
-    { id: 'storefront', label: 'Collections', isActive: activeView === 'storefront' },
+    { id: 'collections', label: 'Collections', isActive: activeView === 'collections' },
     { id: 'builder', label: 'Build Hamper', isActive: activeView === 'builder' },
     {
       id: 'account',
